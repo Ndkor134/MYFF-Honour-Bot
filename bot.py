@@ -198,7 +198,7 @@ async def root():
     return {"service": "MYFF Honour Bot", "status": "ok"}
 
 
-@api.get("/health")
+@api.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     return {"status": "ok", "service": "MYFF Honour Bot", "version": "1.0.0"}
 
