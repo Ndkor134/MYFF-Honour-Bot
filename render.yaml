@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: myff-honour-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn bot:api --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: ADMIN_ID
+        sync: false
+      - key: JWT_API_URL
+        value: https://jwt-api-lovat.vercel.app/token
+      - key: FFINFO_API_URL
+        value: https://ffinfo-puce.vercel.app/info
+      - key: REQUEST_TIMEOUT
+        value: "25"
+      - key: REQUEST_DELAY_SECONDS
+        value: "1"
+      - key: USER_COOLDOWN_SECONDS
+        value: "15"
