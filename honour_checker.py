@@ -1,4 +1,3 @@
-
 import os
 import time
 import requests
@@ -19,17 +18,26 @@ MAX_ACCOUNTS = 50
 
 
 def parse_account_line(line):
-    """Accept UID|PASSWORD or extended UID|PASSWORD||IND... format."""
-    line = (line or "").strip()
+    line = str(line).strip()
 
-    if not line or line.startswith("#"):
+    if not line:
         return None
 
     parts = line.split("|")
 
-    if len(parts) < 2:
-        return None
+    # Direct Player UID format: 1234567890
+    if len(parts) == 1:
+        uid = parts[0].strip()
 
+        if not uid.isdigit():
+            return None
+
+        return {
+            "type": "player",
+            "uid": uid
+        }
+
+    # Guest account format: UID|PASSWORD
     uid = parts[0].strip()
     password = parts[1].strip()
 
@@ -37,6 +45,7 @@ def parse_account_line(line):
         return None
 
     return {
+        "type": "guest",
         "uid": uid,
         "password": password
     }
@@ -254,16 +263,25 @@ def check_player_uid(player_uid):
 
 
 def check_accounts(accounts):
-    """Bulk Guest UID + Password checking."""
     results = []
 
-    for index, account in enumerate(accounts):
-        results.append(check_one(account))
+    for account in accounts:
+        try:
+            if account.get("type") == "player":
+                result = check_player_uid(account["uid"])
+            else:
+                result = check_one(account)
 
-        if (
-            index < len(accounts) - 1
-            and REQUEST_DELAY_SECONDS > 0
-        ):
-            time.sleep(REQUEST_DELAY_SECONDS)
+            results.append(result)
+
+        except Exception as e:
+            results.append({
+                "formatted": (
+                    f"UID: {account.get('uid', 'Unknown')}\n"
+                    f"Status: Error - {str(e)}"
+                )
+            })
+
+        time.sleep(REQUEST_DELAY_SECONDS)
 
     return results
