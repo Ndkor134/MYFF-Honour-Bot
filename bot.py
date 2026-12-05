@@ -442,7 +442,7 @@ async def shutdown():
         log.exception("Shutdown cleanup failed")
 
 
-@api.get("/")
+@api.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {
         "service": "MYFF Honour Bot",
