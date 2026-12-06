@@ -66,27 +66,36 @@ api = FastAPI(title="MYFF Honour Bot")
 def is_admin(user_id: int) -> bool:
     return bool(ADMIN_ID) and str(user_id) == ADMIN_ID
 
-
 async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
     msg = (
-        "👋 Welcome to MYFF Honour Bot!\n\n"
-        "📌 Available Commands:\n\n"
-        "• Guest check: /check UID|PASSWORD\n"
-        "• Player UID check: /player UID\n"
-        "• Bulk check: Upload a .txt file with one account per line.\n"
-        "• Bot status: /status\n"
-        "• Help: /help\n\n"
-        f"Maximum bulk size: {MAX_ACCOUNTS} accounts per file.\n\n"
-        "Guest format: UID|PASSWORD||IND||||||4\n"
-        "Use only accounts you are authorized to access."
+        "👋 Welcome to MYFF Honour Bot!\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "📌 AVAILABLE COMMANDS\n\n"
+        "🔐 Guest Account Check\n"
+        "/check UID|PASSWORD\n\n"
+        "👤 Player UID Check\n"
+        "/player UID\n\n"
+        "📂 Bulk Account Check\n"
+        "Upload a .txt file containing accounts.\n\n"
+        "📝 SUPPORTED TXT FORMATS\n\n"
+        "1️⃣ Guest Account:\n"
+        "UID|PASSWORD\n\n"
+        "2️⃣ Player UID:\n"
+        "UID\n\n"
+        "Both formats can be mixed in one file.\n\n"
+        f"📊 Maximum Bulk Limit: {MAX_ACCOUNTS} accounts/file\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "ℹ️ OTHER COMMANDS\n\n"
+        "/status - Check bot status\n"
+        "/help - Show help message\n\n"
+        "🔒 Use only accounts you are authorized to access."
     )
 
     await update.effective_message.reply_text(msg)
-
-
+    
 async def help_cmd(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
