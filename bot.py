@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 import os
@@ -6,11 +5,16 @@ import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, Request, HTTPException
-from telegram import Update
+from telegram import (
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+)
 from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
+    CallbackQueryHandler,
     ContextTypes,
     filters,
 )
@@ -34,11 +38,18 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
+# Prevent HTTP request URLs from exposing the Telegram bot token in logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 log = logging.getLogger("myff-honour-bot")
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
 ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
+
+CHANNEL_USERNAME = "@myffchecker"
+CHANNEL_URL = "https://t.me/myffchecker"
 
 MAX_FILE_BYTES = 256 * 1024
 USER_COOLDOWN_SECONDS = int(
@@ -66,10 +77,138 @@ api = FastAPI(title="MYFF Honour Bot")
 def is_admin(user_id: int) -> bool:
     return bool(ADMIN_ID) and str(user_id) == ADMIN_ID
 
+
+def join_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "📢 Join Channel",
+                url=CHANNEL_URL
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✅ I've Joined – Verify",
+                callback_data="verify_channel_join"
+            )
+        ],
+    ])
+
+
+async def is_channel_member(bot, user_id: int) -> bool:
+    member = await bot.get_chat_member(
+        chat_id=CHANNEL_USERNAME,
+        user_id=user_id
+    )
+
+    if member.status in ("creator", "administrator", "member"):
+        return True
+
+    if member.status == "restricted":
+        return bool(member.is_member)
+
+    return False
+
+
+async def require_channel_join(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+) -> bool:
+
+    user = update.effective_user
+    message = update.effective_message
+
+    if not user or not message:
+        return False
+
+    try:
+        joined = await is_channel_member(
+            context.bot,
+            user.id
+        )
+
+    except Exception:
+        log.exception("Channel join verification failed")
+
+        await message.reply_text(
+            "⚠️ Join verification is temporarily unavailable.\n"
+            "Please try again later."
+        )
+        return False
+
+    if not joined:
+        await message.reply_text(
+            "🔒 CHANNEL JOIN REQUIRED\n\n"
+            "Bot use karne ke liye pehle hamara Telegram channel join karein.\n\n"
+            "1. Join Channel button dabayein.\n"
+            "2. Channel join karein.\n"
+            "3. I've Joined – Verify dabayein.\n\n"
+            "Join verify hone ke baad hi bot use kar sakte hain.",
+            reply_markup=join_keyboard()
+        )
+        return False
+
+    return True
+
+
+async def verify_channel_join(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    query = update.callback_query
+
+    if not query:
+        return
+
+    try:
+        joined = await is_channel_member(
+            context.bot,
+            query.from_user.id
+        )
+
+    except Exception:
+        log.exception("Join button verification failed")
+
+        await query.answer(
+            "Verification unavailable. Try again later.",
+            show_alert=True
+        )
+        return
+
+    if not joined:
+        await query.answer(
+            "❌ You haven't joined the channel yet!",
+            show_alert=True
+        )
+        return
+
+    await query.answer("✅ Join Verified!")
+
+    try:
+        await query.edit_message_text(
+            "🎉 JOIN VERIFIED!\n\n"
+            "Welcome to MYFF Honour Bot.\n"
+            "Ab aap bot use kar sakte hain.\n\n"
+            "Send /start to continue."
+        )
+
+    except Exception:
+        log.exception("Could not edit join verification message")
+
+
 async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+    user = update.effective_user
+    message = update.effective_message
+
+    if not user or not message:
+        return
+
+    if not await require_channel_join(update, context):
+        return
+
     msg = (
         "👋 Welcome to MYFF Honour Bot!\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
@@ -94,8 +233,9 @@ async def start(
         "🔒 Use only accounts you are authorized to access."
     )
 
-    await update.effective_message.reply_text(msg)
-    
+    await message.reply_text(msg)
+
+
 async def help_cmd(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
@@ -107,6 +247,9 @@ async def status_cmd(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+    if not await require_channel_join(update, context):
+        return
+
     await update.effective_message.reply_text(
         "🟢 Bot service is running."
     )
@@ -128,11 +271,14 @@ async def check_cmd(
         )
         return
 
+    if not await require_channel_join(update, context):
+        return
+
     raw = " ".join(context.args).strip()
 
     parsed = parse_account_line(raw)
 
-    if not parsed:
+    if not parsed or parsed.get("type") == "player":
         await message.reply_text(
             "Format: /check UID|PASSWORD"
         )
@@ -144,7 +290,6 @@ async def check_cmd(
         )
         return
 
-    # Best-effort removal of the message containing credentials.
     try:
         await message.delete()
     except Exception:
@@ -188,6 +333,9 @@ async def player_cmd(
         await message.reply_text(
             "For account safety, use /player only in a private chat."
         )
+        return
+
+    if not await require_channel_join(update, context):
         return
 
     if (
@@ -239,6 +387,15 @@ async def document_handler(
     if not user or not message or not message.document:
         return
 
+    if message.chat.type != "private":
+        await message.reply_text(
+            "For account safety, upload TXT files in a private chat."
+        )
+        return
+
+    if not await require_channel_join(update, context):
+        return
+
     doc = message.document
 
     if (
@@ -267,6 +424,7 @@ async def document_handler(
     )
 
     temp_path = None
+    report_path = None
 
     try:
         tg_file = await context.bot.get_file(
@@ -299,8 +457,10 @@ async def document_handler(
 
         if not accounts:
             await progress.edit_text(
-                "No valid account lines found. "
-                "Expected UID|PASSWORD."
+                "No valid account lines found.\n"
+                "Expected formats:\n"
+                "UID|PASSWORD\n"
+                "UID"
             )
             return
 
@@ -367,7 +527,15 @@ async def document_handler(
         safe_unlink(temp_path)
 
 
-# Telegram command registration
+# Telegram handler registration
+
+telegram_app.add_handler(
+    CallbackQueryHandler(
+        verify_channel_join,
+        pattern="^verify_channel_join$"
+    )
+)
+
 telegram_app.add_handler(
     CommandHandler("start", start)
 )
@@ -397,6 +565,7 @@ telegram_app.add_handler(
 
 
 # FastAPI startup
+
 @api.on_event("startup")
 async def startup():
     await telegram_app.initialize()
@@ -440,6 +609,7 @@ async def startup():
 
 
 # FastAPI shutdown
+
 @api.on_event("shutdown")
 async def shutdown():
     try:
